@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ticket Analytics</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",system-ui,sans-serif;background:#f4f3fb;color:#1f1b3a}
+header{background:linear-gradient(120deg,#312e81,#7c3aed,#db2777);color:#fff;padding:1.5rem 1rem 3.5rem}
+header div,main{max-width:70rem;margin:auto}h1{margin:0}
+main{margin-top:-2.2rem;padding:0 1rem 2rem}
+.grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(20rem,1fr));margin-top:1rem}
+.kpis{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr))}
+.card{background:#fff;border-radius:14px;padding:1rem;box-shadow:0 8px 22px #312e8118;min-width:0}
+.kpis b{display:block;font-size:2rem;color:#6d28d9}
+.row{display:grid;grid-template-columns:6rem 1fr 8rem;gap:.6rem;align-items:center;margin:.5rem 0;font-size:.92rem}
+.track{background:#eeeafb;border-radius:99px;height:.8rem;overflow:hidden}
+.bar{height:100%;background:linear-gradient(90deg,#6d28d9,#db2777)}
+select,button,a.btn{font:inherit;padding:.55rem .9rem;border-radius:10px;border:0;background:#fff;color:#312e81;text-decoration:none;cursor:pointer;font-weight:600}
+#ai{background:#6d28d9;color:#fff}#text{white-space:pre-wrap}
+</style>
+</head>
+<body>
+<header><div><h1>Ticket Analytics</h1><p>SLA performance of an IT support desk (made-up data)</p>
+  <select id="team" aria-label="Team"><option value="">All teams</option><option>Alpha</option><option>Bravo</option><option>Charlie</option><option>Unassigned</option></select>
+  <a class="btn" href="/api/export">Download clean CSV</a></div></header>
+<main>
+  <section class="kpis" id="kpis"></section>
+  <section class="card" style="margin-top:1rem"><button id="ai">Generate summary</button><p id="text"></p></section>
+  <section class="grid" id="charts"></section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, text = "", cls = "") => Object.assign(document.createElement(tag), { textContent: text, className: cls });
+
+function chart(title, rows, key, unit) {
+  const card = el("div", "", "card"), max = Math.max(1, ...rows.map(r => r[key] || 0));
+  card.append(el("h3", title));
+  for (const r of rows) {
+    const row = el("div", "", "row"), track = el("div", "", "track"), bar = el("div", "", "bar");
+    bar.style.width = 100 * (r[key] || 0) / max + "%";
+    track.append(bar);
+    row.append(el("span", r.name), track, el("span", (r[key] ?? "–") + unit));
+    card.append(row);
+  }
+  return card;
+}
+
+async function load() {
+  const d = await (await fetch("/api/stats?team=" + $("team").value)).json();
+  const k = d.kpi;
+  $("kpis").replaceChildren(...[["Total tickets", k.total], ["Open", k.open ?? 0],
+    ["SLA breach", (k.breach ?? 0) + "%"], ["Avg hours to resolve", k.avg_hours ?? "–"]].map(([label, value]) => {
+      const card = el("div", "", "card");
+      card.append(el("b", value), label);
+      return card;
+    }));
+  $("charts").replaceChildren(
+    chart("Tickets by category", d.category, "total", ""),
+    chart("SLA breach by category", d.category, "breach", "%"),
+    chart("Tickets per month", d.month, "total", ""),
+    chart("SLA breach by priority", d.priority, "breach", "%"),
+    chart("Team workload", d.team, "total", ""),
+    chart("Team average hours", d.team, "avg_hours", " h"));
+  $("text").textContent = "";
+}
+
+$("team").onchange = load;
+$("ai").onclick = async () => {
+  $("ai").disabled = true; $("text").textContent = "Thinking…";
+  try {
+    const s = await (await fetch("/api/summary?team=" + $("team").value, { method: "POST" })).json();
+    $("text").textContent = `${s.text}\n\nSource: ${s.source}`;
+  } catch { $("text").textContent = "Could not create a summary."; }
+  $("ai").disabled = false;
+};
+load();
+</script>
+</body>
+</html>
